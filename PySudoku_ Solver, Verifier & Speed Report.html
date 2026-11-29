@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PySudoku: Solver, Verifier &amp; Speed Report</title>
+<style>
+:root{--bg:#f6f2ea;--card:#ebe5d8;--ink:#171a21;--mute:#575f6e;--acc:#8a4f00;--acc2:#0b7a6b;--code:#14181f;--codeink:#f4efe6;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181f;--card:#1f2631;--ink:#f4efe6;--mute:#a3acba;--acc:#e8a33d;--acc2:#4cc2b0;--code:#0b0e13}}
+:root[data-theme="dark"]{--bg:#14181f;--card:#1f2631;--ink:#f4efe6;--mute:#a3acba;--acc:#e8a33d;--acc2:#4cc2b0;--code:#0b0e13}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:960px;margin:0 auto;padding:0 24px 80px}
+header{padding:72px 0 40px}
+h1{font-size:clamp(44px,9vw,84px);line-height:1.05;margin:0 0 16px;letter-spacing:-.02em}
+h2{font-size:clamp(26px,4vw,36px);margin:64px 0 16px;color:var(--acc)}
+h3{margin:0 0 8px;font-size:20px}
+.lead{font-size:clamp(19px,2.5vw,24px);color:var(--mute);max-width:680px}
+.meta{color:var(--acc2);font-weight:600;margin-top:24px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--card);border-radius:14px;padding:22px}
+.card p{margin:0}
+pre{background:var(--code);color:var(--codeink);border-radius:12px;padding:18px 20px;overflow-x:auto;font:15px/1.6 ui-monospace,Consolas,monospace;margin:12px 0}
+code{font-family:ui-monospace,Consolas,monospace}
+.num{font-size:clamp(56px,10vw,96px);font-weight:700;line-height:1;color:var(--acc);margin:0}
+.num.g{color:var(--acc2)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+td,th{text-align:left;padding:12px 14px;border-bottom:1px solid var(--card)}
+.note{color:var(--mute);font-size:16px}
+footer{margin-top:64px;color:var(--mute);font-size:15px}
+</style></head><body><main>
+<header>
+<h1>PySudoku</h1>
+<p class="lead">An object-oriented Sudoku engine in pure Python: it parses puzzles, validates them, solves them with hand-written backtracking, reports whether the answer is unique, and grades a player’s submission.</p>
+<p class="meta">Nada Khaled Abdelmotaleb · Feature: MRV heuristic + <code>--stats</code> speed report</p>
+</header>
+
+<h2>Three layers, one job each</h2>
+<div class="grid">
+<div class="card"><h3>Board</h3><p>Parses files (spaces, dots, dividers, comments), finds duplicate digits in rows, columns and boxes, and prints the grid.</p></div>
+<div class="card"><h3>Solver · Verifier</h3><p>The Solver searches for solutions on a copy. The Verifier compares a submission with the puzzle and lists every mistake.</p></div>
+<div class="card"><h3>CLI</h3><p>The only place that prints. Subcommands <code>solve</code> and <code>verify</code>, with exit codes 0, 1 and 2.</p></div>
+</div>
+<p class="note">Board never solves, Solver never prints, and the original board is never changed.</p>
+
+<h2>Backtracking: try, recurse, undo</h2>
+<p>Find an empty cell, place a legal digit, ask the next call to fill the rest. If that fails, erase the digit and try the next one.</p>
+<pre>for num in range(1, 10):
+    if self.is_valid(r, c, num):
+        self._working.set(r, c, num)      # 1. try
+        if self.backtracking():           # 2. recurse
+            return True
+        self._working.set(r, c, 0)        # 3. undo (the backtrack)
+return False                              # no digit worked</pre>
+
+<h2>Uniqueness: stop at 2</h2>
+<p><code>count_solutions(limit=2)</code> runs the same search, but when it finds a full board it counts it, undoes the last choice and keeps going. It stops as soon as the counter reaches the limit, so an empty board (about 6.7 × 10²¹ solutions) still returns instantly.</p>
+<div class="tw"><table>
+<tr><th>count_solutions()</th><th>Report</th></tr>
+<tr><td>0</td><td>NO SOLUTION</td></tr>
+<tr><td>1</td><td>UNIQUE SOLUTION</td></tr>
+<tr><td>2</td><td>MULTIPLE SOLUTIONS</td></tr>
+</table></div>
+
+<h2>Feature: MRV and the speed report</h2>
+<p>MRV (Minimum Remaining Values) changes one decision in the search: which empty cell to fill next. Plain backtracking takes the first empty cell in reading order, even if it has 5 legal digits. MRV takes the cell with the fewest legal digits. This is the fail-first principle.</p>
+<div class="grid">
+<div class="card"><h3>1 candidate</h3><p>A forced move. There is nothing to guess, so it can never be a wrong guess that must be undone later.</p></div>
+<div class="card"><h3>0 candidates</h3><p>A dead end, found on the very next call. The search backs up at once instead of after dozens of useless placements.</p></div>
+<div class="card"><h3>Narrow tree</h3><p>The early levels of the search tree branch as little as possible, so mistakes are caught near the top, where undoing is cheap.</p></div>
+</div>
+<h3 style="margin-top:28px">A small example</h3>
+<div class="tw"><table>
+<tr><th>Cell</th><th>Legal digits</th><th>Count</th></tr>
+<tr><td>(0, 2)</td><td>1, 2, 4</td><td>3</td></tr>
+<tr><td>(4, 4)</td><td>5</td><td>1</td></tr>
+<tr><td>(7, 0)</td><td>1, 2, 3, 5, 6, 7</td><td>6</td></tr>
+</table></div>
+<p>Plain backtracking starts at (0, 2) because it comes first. MRV starts at (4, 4). Placing that 5 removes candidates from its row, column and box, which can make the next cell forced too. On easy puzzles this chain reaction fills large parts of the grid with no guessing at all.
+<div class="grid">
+<div class="card"><p class="num">4209</p><p>recursive calls, first empty cell</p></div>
+<div class="card"><p class="num g">52</p><p>recursive calls, with MRV</p></div>
+</div>
+<p class="note">Sample puzzle. Re-run with <code>--stats</code> and confirm these numbers before presenting.</p>
+<h3 style="margin-top:28px">How it is chosen in code</h3>
+<pre>best = None
+for r, c in empties:
+    cands = self._candidates(r, c)
+    if best is None or len(cands) &lt; len(best[2]):
+        best = (r, c, cands)
+        if len(cands) &lt;= 1:   # nothing beats 0 or 1
+            break
+return best</pre>
+<div class="grid">
+<div class="card"><h3>What MRV does not change</h3><p>Only the order cells are tried in. Every solution is still reachable, so <code>solve()</code> and <code>count_solutions()</code> give the same answers. A test checks that MRV and plain search find the same grid.</p></div>
+<div class="card"><h3>Cost per call</h3><p>Each call now scans all empty cells and counts candidates, so one call costs more. It still wins because the number of calls drops so much.</p></div>
+<div class="card"><h3>Where it helps most</h3><p>On the unsolvable board a cell has 0 candidates from the start, so the search ends in a handful of calls. The empty board and the sample puzzle also gain.</p></div>
+</div>
+
+<h2>Demo commands</h2>
+<pre>python -m pysudoku solve --file data/puzzle.txt --stats
+python -m pysudoku verify --puzzle data/puzzle.txt --submission data/player_submission.txt
+python -m unittest discover -s tests -v</pre>
+<p class="note">Edge case to show: a puzzle with an extra 5 stops before solving and prints the row 1 and box 2 conflicts.</p>
+
+<h2>Tests</h2>
+<p>Every spec case has its own <code>unittest</code>, with boards stored in <code>tests/data/</code>.</p>
+<div class="grid">
+<div class="card"><h3>test_board.py</h3><p>Compact and spaced formats match, 8 rows and a letter are rejected, conflict messages are exact.</p></div>
+<div class="card"><h3>test_solver.py</h3><p>Unique, multiple and no solution, invalid board refused, empty board under 1 second, original untouched, MRV uses fewer calls.</p></div>
+<div class="card"><h3>test_verifier.py</h3><p>The four problems in order, valid, incomplete, and a changed given reported first.</p></div>
+</div>
+
+<h2>Design choices</h2>
+<div class="grid">
+<div class="card"><h3>Sets for O(1) checks</h3><p>Rows, columns and boxes kept as sets instead of scanning 27 cells.</p></div>
+<div class="card"><h3>Solve on a copy</h3><p>The Solver copies the board, so the original keeps its empty cells.</p></div>
+<div class="card"><h3>Reuse find_conflicts</h3><p>Board and Verifier share one duplicate check and one message format.</p></div>
+</div>
+
+<footer>Pure Python 3.10+, standard library only.</footer>
+</main></body></html>
